@@ -161,8 +161,8 @@ class FullSystemValidator(Node):
                     f'is_anomaly={is_anom}, pred={self.pred_data}')
 
         # 8. Stale sensor detection (>1.0 s pause)
-        time.sleep(1.5)
-        for _ in range(5):
+        stale_deadline = time.monotonic() + 2.5
+        while time.monotonic() < stale_deadline and self.status != 'STALE':
             rclpy.spin_once(self, timeout_sec=0.1)
         self.record('Stale sensor detection', self.status == 'STALE', f'status={self.status}')
 
@@ -179,17 +179,22 @@ class FullSystemValidator(Node):
 
         passed_n = sum(1 for _, ok, _ in self.results if ok)
         print(f'\n=== FULL SYSTEM VALIDATION: {passed_n}/{len(self.results)} PASSED ===')
+        return passed_n == len(self.results)
 
 
 def main(args=None):
+    import sys
     rclpy.init(args=args)
     node = FullSystemValidator()
+    all_passed = False
     try:
-        node.run()
+        all_passed = node.run()
     finally:
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+    if not all_passed:
+        sys.exit(1)
 
 
 if __name__ == '__main__':
