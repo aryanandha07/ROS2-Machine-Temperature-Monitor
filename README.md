@@ -163,7 +163,7 @@ ros2 run machine_temperature_monitor full_system_test
 | **T05** | $74.0^\circ\text{C}$ then `/machine/reset` | `success=True`, `NORMAL` |
 | **T06** | Sensor / thermocouple disconnect $> 1.0\text{ s}$ | `STALE`, reset rejected |
 | **T07** | Invalid parameter (`high=70 <= low=75`, `alpha<=0`) | Rejected by `validate_parameters` |
-
+http://localhost:8501/
 ---
 
 ## 6. Academic Context & Team Credits
