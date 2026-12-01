@@ -8,14 +8,6 @@ from std_srvs.srv import Trigger
 from machine_temperature_monitor.temperature_monitor import TemperatureMonitor
 
 
-@pytest.fixture(scope='module')
-def rclpy_init():
-    rclpy.init()
-    yield
-    if rclpy.ok():
-        rclpy.shutdown()
-
-
 def test_initial_configuration(rclpy_init):
     """Test initial parameters and valid configuration checks."""
     node = TemperatureMonitor()

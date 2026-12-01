@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.db
+*.db-wal
+*.db-shm
+evidence/*.csv
+evidence/*.png
+ml/datasets/*.csv
+ml/models/*.joblib
+ml/models/*.json
+.pytest_cache/
+build/
+install/
+log/

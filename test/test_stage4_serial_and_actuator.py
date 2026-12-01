@@ -40,14 +40,6 @@ class MockSerialTransport(BaseSerialTransport):
         return True
 
 
-@pytest.fixture(scope='module')
-def rclpy_init():
-    rclpy.init()
-    yield
-    if rclpy.ok():
-        rclpy.shutdown()
-
-
 def test_validate_telemetry_payload_cases():
     valid = json.dumps({
         'type': 'telemetry',

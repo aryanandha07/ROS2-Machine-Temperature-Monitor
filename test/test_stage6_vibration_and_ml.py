@@ -14,14 +14,6 @@ from machine_temperature_monitor.vibration_monitor import (
 )
 
 
-@pytest.fixture(scope='module')
-def rclpy_init():
-    rclpy.init()
-    yield
-    if rclpy.ok():
-        rclpy.shutdown()
-
-
 def test_vibration_classification():
     assert classify_vibration(0.03, 0.08) == 'NORMAL'
     assert classify_vibration(0.18, 0.30) == 'WARNING'

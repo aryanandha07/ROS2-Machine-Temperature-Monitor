@@ -100,6 +100,7 @@ class MlPredictionNode(Node):
         self.temp_predictor = None
         self.model_metadata: Dict[str, object] = {}
         self.model_source: str = 'HEURISTIC_FALLBACK'
+        self._anomaly_streak: int = 0
         self._load_models()
 
         # Subscriptions
@@ -266,14 +267,20 @@ class MlPredictionNode(Node):
 
         x_anom, x_pred, slope = self._build_features()
 
-        # 1. Anomaly detection (Isolation Forest or fallback z-rule)
+        # 1. Anomaly detection (Isolation Forest with 3-sample persistence debounce)
         if self.anomaly_model is not None:
             pred_label = int(self.anomaly_model.predict(x_anom)[0])  # 1 normal, -1 anomaly
             score = float(self.anomaly_model.decision_function(x_anom)[0])
-            is_anomaly = (pred_label == -1)
+            raw_anomaly = (pred_label == -1)
         else:
-            is_anomaly = (self.vib_rms_g >= 0.22) or (abs(slope) >= 0.35)
-            score = -0.15 if is_anomaly else 0.15
+            raw_anomaly = (self.vib_rms_g >= 0.22) or (abs(slope) >= 0.35)
+            score = -0.15 if raw_anomaly else 0.15
+
+        if raw_anomaly:
+            self._anomaly_streak += 1
+        else:
+            self._anomaly_streak = 0
+        is_anomaly = self._anomaly_streak >= 3
 
         # 2. Temperature prediction (+1m, +3m, +5m)
         if self.temp_predictor is not None:

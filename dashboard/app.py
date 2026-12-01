@@ -117,7 +117,7 @@ def main():
 
     st.sidebar.divider()
     st.sidebar.subheader('Operator Controls')
-    if st.sidebar.button('🔄 Request Safe Alarm Reset', use_container_width=True):
+    if st.sidebar.button('🔄 Request Safe Alarm Reset'):
         if enqueue_ui_command(db_path, 'RESET_ALARM'):
             st.sidebar.success('Reset request sent to /machine/reset')
         else:
@@ -139,7 +139,7 @@ def main():
             enqueue_ui_command(db_path, 'SIM_SET_HIGH_VIB', 'true')
         if c6.button('✅ Normal Vib'):
             enqueue_ui_command(db_path, 'SIM_SET_HIGH_VIB', 'false')
-        if st.button('Reset Simulation', use_container_width=True):
+        if st.button('Reset Simulation'):
             enqueue_ui_command(db_path, 'SIM_RESET')
 
     # Header
@@ -278,7 +278,7 @@ def main():
                 margin=dict(l=30, r=20, t=30, b=20),
                 yaxis_title='Temperature (°C)',
             )
-            st.plotly_chart(fig_ov, use_container_width=True)
+            st.plotly_chart(fig_ov)
 
     # ==================== 2. LIVE MONITORING ====================
     with tabs[1]:
@@ -301,7 +301,7 @@ def main():
                     template='plotly_dark', paper_bgcolor='#0b1120', plot_bgcolor='#111827',
                     height=320, margin=dict(l=20, r=20, t=20, b=20),
                 )
-                st.plotly_chart(fig_t, use_container_width=True)
+                st.plotly_chart(fig_t)
 
         with c_right:
             st.subheader('Actual vs. Predicted Temperature (+1m, +3m, +5m)')
@@ -319,7 +319,7 @@ def main():
                 template='plotly_dark', paper_bgcolor='#0b1120', plot_bgcolor='#111827',
                 height=320, margin=dict(l=20, r=20, t=20, b=20),
             )
-            st.plotly_chart(fig_p, use_container_width=True)
+            st.plotly_chart(fig_p)
 
         st.subheader('Vibration Trend (RMS & Peak Acceleration)')
         if not hist_df.empty:
@@ -338,7 +338,7 @@ def main():
                 template='plotly_dark', paper_bgcolor='#0b1120', plot_bgcolor='#111827',
                 height=280, margin=dict(l=20, r=20, t=20, b=20), yaxis_title='Acceleration (g)',
             )
-            st.plotly_chart(fig_v, use_container_width=True)
+            st.plotly_chart(fig_v)
 
         ts_temp = live.get('last_temp_rx_ts')
         ts_vib = live.get('last_vib_rx_ts')
@@ -356,8 +356,11 @@ def main():
         p1 = live.get('pred_1min_c')
         p3 = live.get('pred_3min_c')
         p5 = live.get('pred_5min_c')
-        m3.metric('Predicted (+1m / +3m / +5m)',
-                  f"{p1:.1f} / {p3:.1f} / {p5:.1f} °C" if p1 is not None else 'N/A')
+        pred_ready_vals = p1 is not None and p3 is not None and p5 is not None
+        m3.metric(
+            'Predicted (+1m / +3m / +5m)',
+            f"{float(p1):.1f} / {float(p3):.1f} / {float(p5):.1f} °C" if pred_ready_vals else 'N/A',
+        )
         m4.metric('Health Classification', live.get('health_class', 'UNKNOWN'))
 
         st.info(
@@ -375,17 +378,17 @@ def main():
             st.subheader('Alarm & Reset Controls')
             st.markdown(f"**Current Status:** {status_badge(live.get('machine_status', 'STALE'))}", unsafe_allow_html=True)
             st.markdown(f"**Thermocouple:** {'OK' if comms.get('tc_ok') else 'DISCONNECTED / SIM'}")
-            if st.button('Execute Safe Reset (/machine/reset)', type='primary', use_container_width=True):
+            if st.button('Execute Safe Reset (/machine/reset)', type='primary'):
                 enqueue_ui_command(db_path, 'RESET_ALARM')
                 st.toast('Sent /machine/reset request')
             if not cmds_df.empty:
                 st.write('Recent Reset / Control Responses:')
-                st.dataframe(cmds_df, use_container_width=True, hide_index=True)
+                st.dataframe(cmds_df, hide_index=True)
 
         with a_col2:
             st.subheader('Alarm, Warning & Disconnection Event Log')
             if not events_df.empty:
-                st.dataframe(events_df, use_container_width=True, hide_index=True, height=380)
+                st.dataframe(events_df, hide_index=True, height=380)
             else:
                 st.write('No events logged yet.')
 
@@ -402,16 +405,18 @@ def main():
         if full_df.empty:
             st.info('No historical telemetry recorded yet.')
         else:
+            temps_num = pd.to_numeric(full_df['filtered_temp_c'], errors='coerce').dropna()
+            vibs_num = pd.to_numeric(full_df['vib_rms_g'], errors='coerce').dropna()
             s1, s2, s3, s4 = st.columns(4)
             s1.metric('Recorded Samples', len(full_df))
-            s2.metric('Max Temp (°C)', f"{full_df['filtered_temp_c'].max():.2f}")
-            s3.metric('Min Temp (°C)', f"{full_df['filtered_temp_c'].min():.2f}")
-            s4.metric('Max Vibration RMS (g)', f"{full_df['vib_rms_g'].max():.4f}")
+            s2.metric('Max Temp (°C)', f"{temps_num.max():.2f}" if not temps_num.empty else 'N/A')
+            s3.metric('Min Temp (°C)', f"{temps_num.min():.2f}" if not temps_num.empty else 'N/A')
+            s4.metric('Max Vibration RMS (g)', f"{vibs_num.max():.4f}" if not vibs_num.empty else 'N/A')
 
             st.subheader('Operating Condition Summary')
             summary_counts = full_df['health_class'].value_counts().reset_index()
             summary_counts.columns = ['Health Condition', 'Sample Count']
-            st.dataframe(summary_counts, use_container_width=True, hide_index=True)
+            st.dataframe(summary_counts, hide_index=True)
 
             csv_bytes = full_df.to_csv(index=False).encode('utf-8')
             st.download_button(

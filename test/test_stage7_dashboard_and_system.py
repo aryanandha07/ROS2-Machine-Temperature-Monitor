@@ -14,14 +14,6 @@ from std_msgs.msg import Bool, String
 from machine_temperature_monitor.dashboard_bridge import DashboardBridge
 
 
-@pytest.fixture(scope='module')
-def rclpy_init():
-    rclpy.init()
-    yield
-    if rclpy.ok():
-        rclpy.shutdown()
-
-
 def test_dashboard_bridge_persists_real_telemetry_and_events(rclpy_init):
     with tempfile.TemporaryDirectory() as tmpdir:
         db_path = os.path.join(tmpdir, 'test_telemetry.db')

@@ -93,7 +93,7 @@ def train_all_models(
         ('scaler', StandardScaler()),
         ('model', IsolationForest(
             n_estimators=150,
-            contamination=0.05,
+            contamination=0.015,
             random_state=42,
         )),
     ])
