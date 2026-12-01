@@ -140,7 +140,7 @@ python3 ml/train_models.py --dataset ml/datasets/real_machine_data_<timestamp>.c
 cd ~/ros2_ws
 source /opt/ros/humble/setup.bash
 source install/setup.bash
-pytest src/machine_temperature_monitor/test/ -k "not copyright and not flake8 and not pep257" -v
+python3 -m pytest src/machine_temperature_monitor/test/ -k "not copyright and not flake8 and not pep257" -v
 ```
 
 ### Run End-to-End Integration Validation (Simulation Mode)

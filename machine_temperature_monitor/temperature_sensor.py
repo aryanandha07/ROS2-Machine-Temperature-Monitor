@@ -55,7 +55,7 @@ class TemperatureSensor(Node):
         self.publisher_ = self.create_publisher(
             Temperature,
             '/machine/temperature',
-            10
+            sensor_data_qos(depth=5, deadline_ms=250),
         )
 
         # Optional simulated vibration publishers (enabled in simulation_params.yaml)

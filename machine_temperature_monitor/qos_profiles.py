@@ -9,13 +9,13 @@ from rclpy.qos import (
 )
 
 
-def sensor_data_qos(depth: int = 5, deadline_ms: int = 250) -> QoSProfile:
+def sensor_data_qos(depth: int = 5, deadline_ms: int = 0) -> QoSProfile:
     """
     Best-effort QoS with small queue depth for high-rate sensor streams.
 
-    Prevents stale queuing delays on /machine/temperature and /machine/vibration.
-    Note: A BEST_EFFORT subscriber is compatible with both BEST_EFFORT and
-    RELIABLE publishers in ROS 2 DDS.
+    - Set `deadline_ms=250` on publishers that guarantee >= 4-10 Hz output.
+    - Leave `deadline_ms=0` (infinite) on subscribers so they remain compatible
+      with both deadline-annotated publishers and standard/CLI publishers.
     """
     profile = QoSProfile(
         reliability=ReliabilityPolicy.BEST_EFFORT,

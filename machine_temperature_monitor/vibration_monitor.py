@@ -68,18 +68,18 @@ class VibrationMonitor(Node):
         self.latest_imu_az = 0.0
         self.vib_status = 'STALE'
 
-        # Subscriptions
+        # Subscriptions (deadline_ms=0 on subscribers for universal publisher compatibility)
         self.create_subscription(
             Imu,
             '/machine/vibration',
             self.on_imu,
-            sensor_data_qos(depth=10, deadline_ms=250),
+            sensor_data_qos(depth=10, deadline_ms=0),
         )
         self.create_subscription(
             Float32MultiArray,
             '/machine/vibration_features',
             self.on_features,
-            sensor_data_qos(depth=10, deadline_ms=250),
+            sensor_data_qos(depth=10, deadline_ms=0),
         )
 
         # Publishers

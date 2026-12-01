@@ -21,6 +21,11 @@ from std_srvs.srv import Trigger, SetBool
 from rcl_interfaces.srv import SetParameters
 from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
 
+from machine_temperature_monitor.qos_profiles import (
+    reliable_state_qos,
+    sensor_data_qos,
+)
+
 
 class DashboardBridge(Node):
     """ROS 2 Node running in background thread of GUI."""
@@ -36,16 +41,20 @@ class DashboardBridge(Node):
 
         # Subscriptions
         self.create_subscription(
-            Temperature, '/machine/temperature', self.on_raw_temp, 10
+            Temperature, '/machine/temperature', self.on_raw_temp,
+            sensor_data_qos(depth=5),
         )
         self.create_subscription(
-            Temperature, '/machine/filtered_temperature', self.on_filtered_temp, 10
+            Temperature, '/machine/filtered_temperature', self.on_filtered_temp,
+            sensor_data_qos(depth=5),
         )
         self.create_subscription(
-            Bool, '/machine/alarm', self.on_alarm, 10
+            Bool, '/machine/alarm', self.on_alarm,
+            reliable_state_qos(depth=10, transient_local=True),
         )
         self.create_subscription(
-            String, '/machine/status', self.on_status, 10
+            String, '/machine/status', self.on_status,
+            reliable_state_qos(depth=10, transient_local=True),
         )
 
         # Service Clients

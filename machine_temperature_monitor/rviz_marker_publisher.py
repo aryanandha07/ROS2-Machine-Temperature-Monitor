@@ -19,6 +19,11 @@ from std_msgs.msg import Bool, String
 from visualization_msgs.msg import Marker
 from geometry_msgs.msg import Point
 
+from machine_temperature_monitor.qos_profiles import (
+    reliable_state_qos,
+    sensor_data_qos,
+)
+
 
 class RvizMarkerPublisher(Node):
     """Publishes 3D RViz markers representing the machine spindle thermal state."""
@@ -35,13 +40,16 @@ class RvizMarkerPublisher(Node):
 
         # Subscriptions
         self.create_subscription(
-            Temperature, '/machine/filtered_temperature', self.temp_cb, 10
+            Temperature, '/machine/filtered_temperature', self.temp_cb,
+            sensor_data_qos(depth=5),
         )
         self.create_subscription(
-            Bool, '/machine/alarm', self.alarm_cb, 10
+            Bool, '/machine/alarm', self.alarm_cb,
+            reliable_state_qos(depth=10, transient_local=True),
         )
         self.create_subscription(
-            String, '/machine/status', self.status_cb, 10
+            String, '/machine/status', self.status_cb,
+            reliable_state_qos(depth=10, transient_local=True),
         )
 
         # Publish marker at 10 Hz

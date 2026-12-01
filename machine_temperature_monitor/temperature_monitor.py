@@ -58,12 +58,12 @@ class TemperatureMonitor(Node):
         self.alarm_active = False
         self.status = 'STALE'  # Initially STALE until first sensor reading arrives
 
-        # Subscription: Raw Temperature from Sensor (compatible with BEST_EFFORT & RELIABLE)
+        # Subscription: Raw Temperature from Sensor (compatible with all publishers)
         self.subscription = self.create_subscription(
             Temperature,
             '/machine/temperature',
             self.temperature_callback,
-            sensor_data_qos(depth=5, deadline_ms=250),
+            sensor_data_qos(depth=5, deadline_ms=0),
         )
 
         # Required Topic Publishers (RELIABLE + TRANSIENT_LOCAL for state durability)

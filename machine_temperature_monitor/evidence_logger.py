@@ -23,6 +23,11 @@ from sensor_msgs.msg import Temperature
 from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 
+from machine_temperature_monitor.qos_profiles import (
+    reliable_state_qos,
+    sensor_data_qos,
+)
+
 
 class EvidenceLogger(Node):
     """Subscribes to telemetry, logs to CSV, and generates verification figures."""
@@ -70,16 +75,20 @@ class EvidenceLogger(Node):
 
         # Subscriptions
         self.create_subscription(
-            Temperature, '/machine/temperature', self.raw_callback, 10
+            Temperature, '/machine/temperature', self.raw_callback,
+            sensor_data_qos(depth=5),
         )
         self.create_subscription(
-            Temperature, '/machine/filtered_temperature', self.filtered_callback, 10
+            Temperature, '/machine/filtered_temperature', self.filtered_callback,
+            sensor_data_qos(depth=5),
         )
         self.create_subscription(
-            Bool, '/machine/alarm', self.alarm_callback, 10
+            Bool, '/machine/alarm', self.alarm_callback,
+            reliable_state_qos(depth=10, transient_local=True),
         )
         self.create_subscription(
-            String, '/machine/status', self.status_callback, 10
+            String, '/machine/status', self.status_callback,
+            reliable_state_qos(depth=10, transient_local=True),
         )
 
         # Sampling Timer (10 Hz recording)

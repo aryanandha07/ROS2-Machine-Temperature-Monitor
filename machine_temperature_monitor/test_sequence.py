@@ -27,6 +27,11 @@ from std_srvs.srv import Trigger
 from rcl_interfaces.srv import SetParameters
 from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
 
+from machine_temperature_monitor.qos_profiles import (
+    reliable_state_qos,
+    sensor_data_qos,
+)
+
 
 class TestSequenceRunner(Node):
 
@@ -37,7 +42,7 @@ class TestSequenceRunner(Node):
         self.publisher = self.create_publisher(
             Temperature,
             '/machine/temperature',
-            10
+            sensor_data_qos(depth=5, deadline_ms=250),
         )
 
         # Service client for reset
@@ -55,8 +60,14 @@ class TestSequenceRunner(Node):
         # Telemetry monitors
         self.latest_status = None
         self.latest_alarm = None
-        self.create_subscription(String, '/machine/status', self._status_cb, 10)
-        self.create_subscription(Bool, '/machine/alarm', self._alarm_cb, 10)
+        self.create_subscription(
+            String, '/machine/status', self._status_cb,
+            reliable_state_qos(depth=10, transient_local=True),
+        )
+        self.create_subscription(
+            Bool, '/machine/alarm', self._alarm_cb,
+            reliable_state_qos(depth=10, transient_local=True),
+        )
 
         self.test_results = []
         self.get_logger().info('Automated Test Sequence Runner initialized.')

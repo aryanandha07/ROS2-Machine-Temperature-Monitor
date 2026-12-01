@@ -107,7 +107,7 @@ class MlPredictionNode(Node):
             Temperature,
             '/machine/filtered_temperature',
             self.on_filtered_temp,
-            sensor_data_qos(depth=5, deadline_ms=250),
+            sensor_data_qos(depth=5, deadline_ms=0),
         )
         self.create_subscription(
             String,
