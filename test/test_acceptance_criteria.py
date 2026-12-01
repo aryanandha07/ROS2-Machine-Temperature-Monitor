@@ -2,7 +2,7 @@
 
 import pytest
 import rclpy
-from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
+from rclpy.parameter import Parameter
 from sensor_msgs.msg import Temperature
 from std_srvs.srv import Trigger
 from machine_temperature_monitor.temperature_monitor import TemperatureMonitor
@@ -73,24 +73,18 @@ def test_parameter_boundary_rejection(rclpy_init):
     node = TemperatureMonitor()
 
     # Reject high <= low (e.g., high=70 while low=75)
-    p_high = Parameter()
-    p_high.name = 'high'
-    p_high.value = ParameterValue(type=ParameterType.PARAMETER_DOUBLE, double_value=70.0)
-    res = node.validate_parameters([p_high])
+    p_high = Parameter('high', Parameter.Type.DOUBLE, 70.0)
+    res = node.set_parameters([p_high])[0]
     assert res.successful is False
 
     # Reject alpha outside (0, 1]
-    p_alpha = Parameter()
-    p_alpha.name = 'alpha'
-    p_alpha.value = ParameterValue(type=ParameterType.PARAMETER_DOUBLE, double_value=0.0)
-    res_alpha = node.validate_parameters([p_alpha])
+    p_alpha = Parameter('alpha', Parameter.Type.DOUBLE, 0.0)
+    res_alpha = node.set_parameters([p_alpha])[0]
     assert res_alpha.successful is False
 
     # Reject nonpositive stale timeout
-    p_timeout = Parameter()
-    p_timeout.name = 'stale_timeout'
-    p_timeout.value = ParameterValue(type=ParameterType.PARAMETER_DOUBLE, double_value=-1.0)
-    res_timeout = node.validate_parameters([p_timeout])
+    p_timeout = Parameter('stale_timeout', Parameter.Type.DOUBLE, -1.0)
+    res_timeout = node.set_parameters([p_timeout])[0]
     assert res_timeout.successful is False
 
     node.destroy_node()
