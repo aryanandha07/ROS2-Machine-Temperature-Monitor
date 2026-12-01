@@ -1,0 +1,38 @@
+esp32_serial_bridge:
+  ros__parameters:
+    serial_port: "/dev/ttyUSB0"
+    baud_rate: 115200
+    reconnect_interval_s: 2.0
+    comm_timeout_s: 1.5
+    frame_id: "esp32_machine_frame"
+
+temperature_monitor:
+  ros__parameters:
+    high: 80.0
+    low: 75.0
+    alpha: 0.2
+    stale_timeout: 1.0
+
+vibration_monitor:
+  ros__parameters:
+    window_size: 20
+    warning_rms_g: 0.15
+    critical_rms_g: 0.35
+    peak_limit_g: 0.75
+    stale_timeout: 1.5
+
+ml_prediction_node:
+  ros__parameters:
+    model_dir: "ml/models"
+    high_threshold: 80.0
+    low_threshold: 75.0
+    prediction_rate_hz: 1.0
+    history_seconds: 120
+
+actuator_controller:
+  ros__parameters:
+    buzz_on_stale: false
+
+evidence_logger:
+  ros__parameters:
+    output_dir: "evidence"

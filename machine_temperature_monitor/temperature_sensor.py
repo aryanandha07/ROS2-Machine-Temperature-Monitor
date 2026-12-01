@@ -14,8 +14,11 @@ import random
 import time
 import rclpy
 from rclpy.node import Node
-from sensor_msgs.msg import Temperature
+from sensor_msgs.msg import Imu, Temperature
+from std_msgs.msg import Float32MultiArray
 from std_srvs.srv import Trigger, SetBool
+
+from machine_temperature_monitor.qos_profiles import sensor_data_qos
 
 
 class TemperatureSensor(Node):
@@ -30,17 +33,22 @@ class TemperatureSensor(Node):
         self.declare_parameter('publish_rate', 10.0)  # Hz
         self.declare_parameter('noise_std', 0.15)     # Celsius standard deviation
         self.declare_parameter('spindle_rpm', 750.0)  # RPM during crankshaft turning
+        self.declare_parameter('publish_simulated_vibration', False)
 
         self.mode = self.get_parameter('mode').value
         self.temperature = float(self.get_parameter('initial_temperature').value)
         self.publish_rate = float(self.get_parameter('publish_rate').value)
         self.noise_std = float(self.get_parameter('noise_std').value)
         self.spindle_rpm = float(self.get_parameter('spindle_rpm').value)
+        self.publish_sim_vib = bool(
+            self.get_parameter('publish_simulated_vibration').value
+        )
 
         # Simulation state
         self.coolant_active = True
         self.sensor_connected = True
         self.spindle_running = True
+        self.high_vibration_fault = False
         self.ambient_temp = 25.0
 
         # Publisher for temperature readings (10 Hz required by specification)
@@ -49,6 +57,21 @@ class TemperatureSensor(Node):
             '/machine/temperature',
             10
         )
+
+        # Optional simulated vibration publishers (enabled in simulation_params.yaml)
+        self.vib_pub = None
+        self.vib_feat_pub = None
+        if self.publish_sim_vib:
+            self.vib_pub = self.create_publisher(
+                Imu,
+                '/machine/vibration',
+                sensor_data_qos(depth=10, deadline_ms=250),
+            )
+            self.vib_feat_pub = self.create_publisher(
+                Float32MultiArray,
+                '/machine/vibration_features',
+                sensor_data_qos(depth=10, deadline_ms=250),
+            )
 
         # Timer
         timer_period = 1.0 / self.publish_rate
@@ -73,10 +96,25 @@ class TemperatureSensor(Node):
             self.reset_simulation_callback
         )
 
+        self.srv_vib_fault = self.create_service(
+            SetBool,
+            '/sensor/set_high_vibration',
+            self.set_high_vibration_callback
+        )
+
         self.get_logger().info(
             f'Temperature Sensor initialized in [{self.mode}] mode @ {self.publish_rate} Hz. '
             f'Initial: {self.temperature:.1f} C'
         )
+
+    def set_high_vibration_callback(self, request, response):
+        """Inject or clear simulated abnormal mechanical vibration."""
+        self.high_vibration_fault = bool(request.data)
+        state = 'HIGH_FAULT' if self.high_vibration_fault else 'NORMAL'
+        self.get_logger().warn(f'Simulated vibration state set to: {state}')
+        response.success = True
+        response.message = f'Simulated vibration is now {state}'
+        return response
 
     def set_coolant_callback(self, request, response):
         """Simulate coolant pump failure or activation (5-8 bar flood coolant)."""
@@ -150,6 +188,25 @@ class TemperatureSensor(Node):
         msg.variance = float(self.noise_std ** 2)
 
         self.publisher_.publish(msg)
+
+        if self.publish_sim_vib and self.vib_pub is not None and self.vib_feat_pub is not None:
+            base_rms = 0.30 if self.high_vibration_fault else 0.035
+            vib_rms = max(0.002, base_rms + random.gauss(0.0, 0.008))
+            vib_peak = vib_rms * random.uniform(2.1, 3.0)
+            gyro_rms = vib_rms * 25.0 + random.uniform(0.0, 0.4)
+
+            imu_msg = Imu()
+            imu_msg.header.stamp = msg.header.stamp
+            imu_msg.header.frame_id = msg.header.frame_id
+            imu_msg.linear_acceleration.x = random.gauss(0.0, vib_rms) * 9.80665
+            imu_msg.linear_acceleration.y = random.gauss(0.0, vib_rms) * 9.80665
+            imu_msg.linear_acceleration.z = (1.0 + random.gauss(0.0, vib_rms)) * 9.80665
+            imu_msg.orientation_covariance[0] = -1.0
+            self.vib_pub.publish(imu_msg)
+
+            feat_msg = Float32MultiArray()
+            feat_msg.data = [float(vib_rms), float(vib_peak), float(gyro_rms)]
+            self.vib_feat_pub.publish(feat_msg)
 
 
 def main(args=None):

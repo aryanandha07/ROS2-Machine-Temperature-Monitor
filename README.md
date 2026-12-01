@@ -1,236 +1,174 @@
-# Machine Temperature Monitoring and Alarm System
-### *Industrial Cyber-Physical Digital Twin for CNC Engine Machining Operations*
+# AI-Based Industrial Machine Temperature Monitoring & Predictive Maintenance System
+### *ESP32 Hardware + ROS 2 Humble DDS + Machine Learning + Real-Time Streamlit Dashboard*
 
 [![ROS 2](https://img.shields.io/badge/ROS%202-Humble%20Hawksbill-22314E?logo=ros)](https://docs.ros.org/en/humble/)
 [![OS](https://img.shields.io/badge/OS-Ubuntu%2022.04%20LTS-E95420?logo=ubuntu)](https://releases.ubuntu.com/22.04/)
 [![Python](https://img.shields.io/badge/Python-3.10-3776AB?logo=python)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![CI Build](https://img.shields.io/badge/Build-Passing-brightgreen)]()
 
 ---
 
-## 1. Project Overview & Industrial Context
+## 1. Project Overview
 
-This project implements a high-reliability, cyber-physical temperature monitoring and fault-alarm pipeline developed in **ROS 2 Humble**. 
+This project upgrades the ROS 2 Humble `machine_temperature_monitor` prototype into a hardware-integrated, AI-powered industrial machine monitoring and predictive maintenance pipeline designed within an approximate ₹2,000 hardware budget while preserving all original threshold, hysteresis, stale-data, and reset functionality.
 
-While generic implementations monitor arbitrary synthetic numbers, this system is modeled as an **Industrial Digital Twin for CNC Engine Machining Operations** (specifically monitoring high-speed CNC spindle bearing thermal runaway and coolant failure during the finish-turning of **4-Cylinder Engine Crankshaft Main Journals (Ø50 h5)** and **Connecting Rod Rigid Tapping (M10×1.0)**).
-
-### Key Capabilities:
-- **High-Rate Telemetry**: Publishes calibrated temperature at **10 Hz** via standard ROS 2 interfaces.
-- **Signal Filtering**: Exponential Moving Average (EMA) low-pass filter ($\alpha=0.2$) to reject high-frequency mechanical vibration noise while preserving thermal trends.
-- **Dual-Threshold Hysteresis**: Activates alarm at $\ge 80.0^\circ\text{C}$ and clears strictly below $75.0^\circ\text{C}$, preventing sensor chatter near boundaries.
-- **Safe State Reset Service**: `/machine/reset` (`std_srvs/Trigger`) rejects reset commands if temperature is $\ge 75.0^\circ\text{C}$ or if sensor data is stale.
-- **Sensor Heartbeat & Stale Watchdog**: Detects communication drops or sensor bus disconnection after $1.0\text{ s}$ and transitions the system state to `STALE`.
-- **Dynamic Parameter Reconfiguration & Boundary Enforcement**: Dynamic runtime tuning with validation rejecting illegal configurations ($high \le low$, $\alpha \le 0$, $\alpha > 1$, or $timeout \le 0$).
-- **Extraordinary Industrial Extensions**:
-  - Standard ROS 2 Industrial Diagnostics on `/diagnostics` (`diagnostic_msgs/DiagnosticArray`).
-  - Automated Evidence Logger generating timestamped CSV telemetry and publication-grade 4-panel matplotlib verification plots.
-  - Interactive operator desktop GUI with live gauges and fault-injection triggers.
-  - 3D RViz Digital Twin with color-coded thermal heatmap markers.
+### Key Capabilities
+- **Hardware Acquisition (ESP32 DevKit V1):**
+  - **MAX6675 + K-Type Thermocouple:** Surface temperature sensing (`0°C–1024°C`) with open-thermocouple fault detection.
+  - **MPU6050 6-Axis IMU:** `50 Hz` accelerometer/gyroscope sampling producing tilt-independent RMS and peak vibration features.
+  - **Local Indicators & Interlock:** Green/Yellow/Red LEDs, transistor-driven active buzzer, debounced hardware reset button (`GPIO 13`), and USB serial link-loss failsafe.
+- **Preserved Core Temperature Monitor (`temperature_monitor`):**
+  - Exponential Moving Average (EMA) filtering ($\alpha = 0.2$ default, $\alpha = 1.0$ deterministic test mode).
+  - Dual-threshold hysteresis (`high = 80.0 °C`, `low = 75.0 °C`).
+  - `1.0 s` stale-sensor watchdog (`NORMAL` / `ALARM` / `STALE`) and safe `/machine/reset` service.
+  - Simulation mode (`temperature_sensor`) preserved for pre-hardware demonstration and testing.
+- **Vibration & Machine Learning (`vibration_monitor` + `ml_prediction_node`):**
+  - Rolling RMS/peak/crest-factor vibration monitoring.
+  - **Isolation Forest** anomaly detection using combined temperature + vibration features.
+  - **Random Forest Regressor** temperature forecasting (`+1 min`, `+3 min`, `+5 min` ahead).
+  - Combined threshold + ML health classification: `NORMAL`, `WARNING`, `CRITICAL`, `ANOMALOUS`.
+- **Real-Time Industrial Dashboard (Streamlit + Plotly):**
+  - Dark SCADA interface with 6 sections (`Overview`, `Live Monitoring`, `Machine Learning`, `Alarm Management`, `Analytics`, `Communication Monitoring`) backed exclusively by live ROS 2 data via SQLite WAL (`dashboard_bridge`).
 
 ---
 
-## 2. System Architecture & Data Flow
+## 2. Architecture & Documentation Links
+
+- **Hardware Wiring, Electrical Safety & Serial JSONL Protocol:** [`docs/ARCHITECTURE_AND_WIRING.md`](docs/ARCHITECTURE_AND_WIRING.md)
+- **ROS 2 DDS QoS Policies, RTI Connext DDS & micro-ROS Extensibility:** [`docs/DDS_AND_QOS.md`](docs/DDS_AND_QOS.md)
+- **ESP32 Firmware & Bench-Test Guide:** [`firmware/esp32_machine_monitor/README.md`](firmware/esp32_machine_monitor/README.md)
+- **ML Provenance, Real-Data Collector & Limitations:** [`ml/README.md`](ml/README.md)
 
 ```mermaid
-flowchart TD
-    subgraph Layer1["1. Physics & Sensor Simulation"]
-        Phys["Spindle Thermal Balance\n(Friction vs Coolant)"] --> RawSensor["Raw Temperature Sensor\n(sensor_msgs/Temperature @ 10Hz)"]
-        FaultInj["Fault Injection:\n- Cut Coolant (Overheat)\n- Disconnect Sensor (Stale)"] -.-> RawSensor
-    end
+flowchart LR
+    ESP["ESP32 DevKit V1\nMAX6675 + MPU6050 + LEDs/Buzzer"] <-->|"USB Serial JSONL\n115200 baud"| BRIDGE["esp32_serial_bridge"]
+    SIM["temperature_sensor\n(Simulation Mode)"] -.->|"/machine/temperature\n/machine/vibration"| TMON
 
-    subgraph Layer2["2. Processing & Monitoring Engine"]
-        RawSensor -->|"/machine/temperature"| EMA["EMA Filter\n(alpha = 0.2 default)"]
-        EMA --> Hyst{"Hysteresis Logic"}
-        Hyst -->|">= 80.0 C"| AlarmOn["Alarm = True\nStatus = ALARM"]
-        Hyst -->|"< 75.0 C"| AlarmOff["Alarm = False\nStatus = NORMAL"]
-        Hyst -->|"75.0 - 80.0 C"| HoldState["Retain Current State"]
-        
-        Watchdog["Watchdog Timer\n(1.0s Timeout)"] -->|"Elapsed > 1.0s"| StaleState["Status = STALE"]
-        
-        ResetSrv["/machine/reset\n(std_srvs/Trigger)"] --> Check{"Temp < 75.0 C\n& Not Stale?"}
-        Check -->|Yes| ResetOK["Success: Clear Alarm"]
-        Check -->|No| ResetFail["Reject Reset"]
-    end
+    BRIDGE -->|"/machine/temperature (BEST_EFFORT)"| TMON["temperature_monitor\n(EMA + Hysteresis + Stale)"]
+    BRIDGE -->|"/machine/vibration (BEST_EFFORT)"| VMON["vibration_monitor"]
 
-    subgraph Layer3["3. Communication & Visual Interfaces"]
-        AlarmOn & AlarmOff -->|"/machine/alarm (std_msgs/Bool)"| OutAlarm["Alarm Topic"]
-        AlarmOn & AlarmOff & StaleState -->|"/machine/status (std_msgs/String)"| OutStatus["Status Topic"]
-        EMA -->|"/machine/filtered_temperature"| OutFilt["Filtered Temp Topic"]
-        
-        OutAlarm & OutStatus & OutFilt --> Diag["/diagnostics (DiagnosticArray)"]
-        OutAlarm & OutStatus & OutFilt --> GUI["Interactive Control Dashboard"]
-        OutAlarm & OutStatus & OutFilt --> RViz["3D RViz Heatmap Model"]
-        OutAlarm & OutStatus & OutFilt --> Logger["Automated Evidence Logger (CSV & Plots)"]
-    end
+    TMON -->|"/machine/alarm & /machine/status (RELIABLE)"| ACT["actuator_controller"]
+    TMON -->|"/machine/filtered_temperature"| ML["ml_prediction_node\n(IsolationForest + RandomForest)"]
+    VMON -->|"/machine/vibration_summary"| ML
+
+    ACT -->|"/esp32/cmd_json & /machine/fan_status"| BRIDGE
+    ML -->|"/machine/anomaly & /machine/predicted_temperature"| DBB["dashboard_bridge\n(SQLite WAL)"]
+    TMON & VMON & BRIDGE & ACT --> DBB
+    DBB <--> UI["Streamlit + Plotly\nIndustrial Dashboard"]
 ```
 
 ---
 
-## 3. ROS 2 Interfaces & Parameters
+## 3. ROS 2 Nodes & Topics
 
-### Topic Interfaces
-| Topic Name | Type | Rate | Description |
-|---|---|---|---|
-| `/machine/temperature` | `sensor_msgs/msg/Temperature` | 10 Hz | Raw temperature from sensor/digital twin |
-| `/machine/filtered_temperature` | `sensor_msgs/msg/Temperature` | 10 Hz | Low-pass filtered temperature signal |
-| `/machine/alarm` | `std_msgs/msg/Bool` | 10 Hz | Active alarm state (`True` when overheated) |
-| `/machine/status` | `std_msgs/msg/String` | 10 Hz | High-level status: `NORMAL`, `ALARM`, or `STALE` |
-| `/machine/model_marker` | `visualization_msgs/msg/Marker` | 10 Hz | 3D colored thermal marker for RViz2 |
-| `/diagnostics` | `diagnostic_msgs/msg/DiagnosticArray` | 1 Hz | Standard ROS 2 system health telemetry |
-
-### Service Interfaces
-| Service Name | Type | Description |
+### Nodes
+| Node | Executable | Purpose |
 |---|---|---|
-| `/machine/reset` | `std_srvs/srv/Trigger` | Requests alarm reset. Succeeds only when $T < 75^\circ\text{C}$ and data is not stale |
-| `/sensor/set_coolant` | `std_srvs/srv/SetBool` | Fault injection: toggles flood coolant flow to simulate thermal runaway |
-| `/sensor/set_connected` | `std_srvs/srv/SetBool` | Fault injection: disconnects sensor to test 1.0 s stale timeout |
-| `/evidence/save_plots` | `std_srvs/srv/Trigger` | Triggers instantaneous generation of verification plots |
+| `esp32_serial_bridge` | `esp32_serial_bridge` | Parses/validates ESP32 JSONL telemetry, publishes temp/IMU/health, forwards actuator commands |
+| `temperature_sensor` | `temperature_sensor` | Preserved simulated sensor (`deterministic` / `physics` + optional simulated vibration) |
+| `temperature_monitor` | `temperature_monitor` | Preserved EMA filter, `80°C`/`75°C` hysteresis, `1.0s` stale watchdog, `/machine/reset` |
+| `vibration_monitor` | `vibration_monitor` | Rolling RMS, peak, crest factor, gyro RMS, abnormal vibration alerts |
+| `ml_prediction_node` | `ml_prediction_node` | Isolation Forest anomaly detection + Random Forest 1–5 min forecast + health class |
+| `actuator_controller` | `actuator_controller` | Maps health/alarm/stale states to LED, buzzer, and `/machine/fan_status` commands |
+| `dashboard_bridge` | `dashboard_bridge` | Persists real-time ROS 2 telemetry/events to SQLite WAL and handles UI reset commands |
+| `ml_data_collector` | `ml_data_collector` | Records real labeled ESP32 sensor runs to CSV for model retraining |
+| `evidence_logger` | `evidence_logger` | Generates timestamped CSV runs and matplotlib verification plots |
 
-### Configurable Parameters
-| Parameter | Default | Valid Range | Description |
-|---|---|---|---|
-| `high` | `80.0` | $high > low$ | High temperature alarm trigger limit (°C) |
-| `low` | `75.0` | $low < high$ | Low temperature alarm clearance limit (°C) |
-| `alpha` | `0.2` | $0.0 < \alpha \le 1.0$ | EMA smoothing weight (set to 1.0 for deterministic grading) |
-| `stale_timeout`| `1.0` | $> 0.0$ | Timeout in seconds before sensor is declared `STALE` |
+### Core Topics
+| Topic | Type | QoS Profile |
+|---|---|---|
+| `/machine/temperature` | `sensor_msgs/msg/Temperature` | `BEST_EFFORT`, depth `5`, deadline `250ms` |
+| `/machine/filtered_temperature` | `sensor_msgs/msg/Temperature` | `BEST_EFFORT`, depth `5`, deadline `250ms` |
+| `/machine/vibration` | `sensor_msgs/msg/Imu` | `BEST_EFFORT`, depth `10`, deadline `250ms` |
+| `/machine/vibration_features` | `std_msgs/msg/Float32MultiArray` | `BEST_EFFORT`, depth `10`, deadline `250ms` |
+| `/machine/status` | `std_msgs/msg/String` | `RELIABLE`, `TRANSIENT_LOCAL`, depth `10` |
+| `/machine/alarm` | `std_msgs/msg/Bool` | `RELIABLE`, `TRANSIENT_LOCAL`, depth `10` |
+| `/machine/anomaly` | `std_msgs/msg/String` (JSON) | `RELIABLE`, `TRANSIENT_LOCAL`, depth `10` |
+| `/machine/predicted_temperature` | `std_msgs/msg/Float32MultiArray` | `RELIABLE`, `VOLATILE`, depth `10` |
+| `/machine/fan_status` | `std_msgs/msg/Bool` | `RELIABLE`, `TRANSIENT_LOCAL`, depth `10` |
+| `/machine/sensor_health` | `diagnostic_msgs/msg/DiagnosticArray` | `RELIABLE`, `VOLATILE`, depth `10` |
 
 ---
 
-## 4. Repository Structure
+## 4. Build, ML Setup & Execution (Ubuntu 22.04 + ROS 2 Humble)
 
-```text
-ROS2-Machine-Temperature-Monitor/
-├── .github/workflows/ros2_ci.yml   # Continuous integration pipeline
-├── config/
-│   ├── parameters.yaml            # Default runtime parameters
-│   └── test_deterministic.yaml   # Deterministic grading configuration (alpha=1.0)
-├── docker-compose.yml             # One-click multi-container deployment
-├── Dockerfile                     # Container definition with GUI & ROS 2 Humble
-├── evidence/                      # Timestamped CSV logs and verification plots
-├── launch/
-│   ├── digital_twin.launch.py    # Complete visual digital twin with RViz & GUI
-│   └── machine_monitor.launch.py # Core sensor, monitor, and evidence logger
-├── machine_temperature_monitor/
-│   ├── __init__.py
-│   ├── evidence_logger.py        # Automated CSV logger & 4-panel plot generator
-│   ├── machine_dashboard.py      # Tkinter live control & fault-injection GUI
-│   ├── rviz_marker_publisher.py  # 3D thermal color marker publisher
-│   ├── temperature_monitor.py    # Main monitoring node with hysteresis & stale logic
-│   ├── temperature_sensor.py     # Physics-based & deterministic sensor node
-│   └── test_sequence.py          # Automated acceptance criteria runner
-├── resource/
-│   └── machine_temperature_monitor
-├── test/
-│   ├── test_acceptance_criteria.py # Headless automated pytest verification suite
-│   ├── test_copyright.py
-│   ├── test_flake8.py
-│   └── test_pep257.py
-├── package.xml
-├── setup.py
-└── README.md
+### 1. Install Dependencies & Generate Initial Synthetic Baseline Models
+```bash
+cd ~/ros2_ws/src/machine_temperature_monitor
+pip3 install -r requirements.txt
+
+# Generate clearly labeled synthetic baseline dataset and train initial models
+python3 ml/generate_synthetic_data.py --minutes 120
+python3 ml/train_models.py --source SYNTHETIC_BASELINE
 ```
 
----
-
-## 5. Build and Execution Guide
-
-### Prerequisites
-- Ubuntu 22.04 LTS with ROS 2 Humble Hawksbill (or Docker)
-- Python packages: `python3-pip`, `python3-tk`, `python3-matplotlib`
-
-### Building the Package
+### 2. Build ROS 2 Package
 ```bash
-# Navigate to your ROS 2 workspace
-cd ~/ros2_ws/src
-git clone https://github.com/aryanandha07/ROS2-Machine-Temperature-Monitor.git
-
 cd ~/ros2_ws
 source /opt/ros/humble/setup.bash
 colcon build --packages-select machine_temperature_monitor --symlink-install
 source install/setup.bash
 ```
 
-### Running the System
-
-#### Option A: Standard Autonomous Pipeline (Sensor + Monitor + Evidence Logger)
+### 3. Run in Simulation Mode (Pre-Hardware Demonstration)
 ```bash
-ros2 launch machine_temperature_monitor machine_monitor.launch.py
+ros2 launch machine_temperature_monitor simulation_system.launch.py
+```
+Then open the Streamlit dashboard URL printed in the terminal (usually `http://localhost:8501`).
+
+### 4. Run with Physical ESP32 Hardware
+1. Flash `firmware/esp32_machine_monitor/esp32_machine_monitor.ino` using Arduino IDE or `arduino-cli` (see [`firmware/esp32_machine_monitor/README.md`](firmware/esp32_machine_monitor/README.md)).
+2. Ensure serial permission: `sudo usermod -aG dialout $USER` (re-login once).
+3. Launch the full hardware pipeline + dashboard:
+```bash
+ros2 launch machine_temperature_monitor hardware_system.launch.py serial_port:=/dev/ttyUSB0
 ```
 
-#### Option B: Full Digital Twin Suite (3D RViz + Interactive GUI Dashboard)
+### 5. Collect Real ESP32 Machine Data & Retrain Models
 ```bash
-ros2 launch machine_temperature_monitor digital_twin.launch.py
-```
-
-#### Option C: Instant Execution via Docker (Zero Configuration)
-```bash
-docker compose up --build
-```
-
----
-
-## 6. Automated Testing & Verification
-
-### Running the Automated Test Sequence Script
-The test script validates all 11 boundary scenarios and prints a formatted verification score:
-```bash
-ros2 run machine_temperature_monitor test_sequence
-```
-
-### Running Unit & Code Quality Tests
-```bash
-colcon test --packages-select machine_temperature_monitor
-colcon test-result --verbose
+ros2 run machine_temperature_monitor ml_data_collector --ros-args -p operating_label:=NORMAL
+# After collecting real runs:
+python3 ml/train_models.py --dataset ml/datasets/real_machine_data_<timestamp>.csv --source REAL_ESP32_DATA
 ```
 
 ---
 
-## 7. Verification Evidence & Expected-vs-Observed Results
+## 5. Testing & Validation
 
-*(Deterministic verification conducted with $\alpha = 1.0$)*
+### Run Automated Unit & Component Tests
+```bash
+cd ~/ros2_ws
+source /opt/ros/humble/setup.bash
+source install/setup.bash
+pytest src/machine_temperature_monitor/test/ -k "not copyright and not flake8 and not pep257" -v
+```
 
-| Test ID | Condition Tested | Test Input / Action | Expected Result | Observed Result | Status |
-|:---:|---|---|---|---|:---:|
-| **T01** | Nominal Start | $T = 74.0^\circ\text{C}$ | Filtered: 74°C, Status: NORMAL, Alarm: False | Filtered: 74.00°C, Status: NORMAL, Alarm: False | **PASS** |
-| **T02** | Alarm Threshold | $T = 80.0^\circ\text{C}$ | Filtered: 80°C, Status: ALARM, Alarm: True | Filtered: 80.00°C, Status: ALARM, Alarm: True | **PASS** |
-| **T03** | Hysteresis Hold | $T = 77.0^\circ\text{C}$ | Status: ALARM, Alarm remains True | Status: ALARM, Alarm remains True | **PASS** |
-| **T04** | Reset at High Temp | Call `/machine/reset` at $77^\circ\text{C}$ | `success = False` ("Reset rejected: temp >= 75 C") | `success = False` (Rejected) | **PASS** |
-| **T05** | Safe Reset | $T = 74.0^\circ\text{C}$, Call `/machine/reset` | `success = True`, Status: NORMAL, Alarm: False | `success = True` (Accepted), Alarm cleared | **PASS** |
-| **T06** | Sensor Disconnect | Pause sensor stream for $1.5\text{ s}$ ($> 1.0\text{ s}$) | Status transitions to `STALE`, Warning logged | Status = STALE, Warning logged | **PASS** |
-| **T07** | Reset During Stale | Call `/machine/reset` while in `STALE` | `success = False` ("Reset rejected: data is stale") | `success = False` (Rejected) | **PASS** |
-| **T08** | Sensor Reconnection | Resume stream at $74.0^\circ\text{C}$ | Status transitions from `STALE` to `NORMAL` | Status = NORMAL (Restored) | **PASS** |
-| **T09** | Boundary: $high \le low$ | Set `high = 70.0`, `low = 75.0` | `SetParametersResult(successful=False)` | Rejected with error | **PASS** |
-| **T10** | Boundary: Invalid $\alpha$ | Set $\alpha = 0.0$ or $\alpha = 1.5$ | `SetParametersResult(successful=False)` | Rejected with error | **PASS** |
-| **T11** | Boundary: Negative Timeout | Set `stale_timeout = -1.0` | `SetParametersResult(successful=False)` | Rejected with error | **PASS** |
+### Run End-to-End Integration Validation (Simulation Mode)
+Terminal 1:
+```bash
+ros2 launch machine_temperature_monitor simulation_system.launch.py launch_dashboard:=false
+```
+Terminal 2 (or with `temperature_sensor` stopped so `full_system_validator` drives `/machine/temperature` cleanly):
+```bash
+ros2 run machine_temperature_monitor full_system_test
+```
+
+### Preserved Deterministic Threshold Verification Matrix ($\alpha = 1.0$)
+| Test ID | Condition | Expected Result |
+|:---:|---|---|
+| **T01** | $74.0^\circ\text{C}$ | `NORMAL`, `alarm=False` |
+| **T02** | $80.0^\circ\text{C}$ | `ALARM`, `alarm=True` |
+| **T03** | $77.0^\circ\text{C}$ after alarm | `ALARM`, `alarm=True` (hysteresis hold) |
+| **T04** | `/machine/reset` at $77.0^\circ\text{C}$ | `success=False` (rejected) |
+| **T05** | $74.0^\circ\text{C}$ then `/machine/reset` | `success=True`, `NORMAL` |
+| **T06** | Sensor / thermocouple disconnect $> 1.0\text{ s}$ | `STALE`, reset rejected |
+| **T07** | Invalid parameter (`high=70 <= low=75`, `alpha<=0`) | Rejected by `validate_parameters` |
 
 ---
 
-## 8. Academic Context & Team Contribution Breakdown
+## 6. Academic Context & Team Credits
 
 **Institution:** Indian Institute of Information Technology, Design and Manufacturing (IIITDM), Jabalpur  
 **Program:** B.Tech Smart Manufacturing  
 **Faculty Evaluator:** Prof. Sunil Aggarwal  
-
-In accordance with the 3-role project specification:
-
-| Role | Primary Owner | Roll Number | Subsystems & Files | Responsibilities |
-|---|---|---|---|---|
-| **Role A: Sensor & Test Sequences** | **Aryanandha** | **24BSM013** | `temperature_sensor.py`, `test_sequence.py` | Sensor publishing at 10 Hz, physics model, dynamic fault-injection services, automated test-runner script. |
-| **Role B: Filtering, Alarm & Reset** | **Spoorthy** | **24BSM002** | `temperature_monitor.py` | EMA digital filter, dual-threshold hysteresis state machine, stale-timeout watchdog, `/machine/reset` service, and `/diagnostics`. |
-| **Role C: Launch, Validation & Evidence** | **Devanshu Verma** | **24BSM019** | `machine_monitor.launch.py`, `evidence_logger.py`, `test/`, `Dockerfile` | Launch orchestration, parameter YAMLs, CSV evidence generation, publication-grade matplotlib plots, and CI/CD pipeline. |
-
----
-
-## 9. 3–5 Minute Demonstration Script
-
-- **0:00 – 0:45 | Introduction & Domain Grounding**:
-  Show the system architecture. Explain how this system acts as a cyber-physical digital twin protecting CNC spindle bearings from thermal distortion during 4-cylinder engine crankshaft turning (referencing Dr. K Ponnappa's assembly project).
-- **0:45 – 1:45 | Launch & Deterministic Sequence**:
-  Launch `digital_twin.launch.py`. Run `test_sequence.py`. Observe live transitions in the terminal and GUI: $74^\circ\text{C}$ NORMAL $\rightarrow$ $80^\circ\text{C}$ ALARM $\rightarrow$ $77^\circ\text{C}$ Hysteresis hold $\rightarrow$ Reset rejection $\rightarrow$ $74^\circ\text{C}$ Safe Reset.
-- **1:45 – 2:30 | Fault Injection & Stale Detection**:
-  Click "Disconnect Sensor" (or call `/sensor/set_connected false`). Observe the immediate transition to `STALE` after 1.0 s and warning logs. Attempt reset (rejected). Reconnect sensor and demonstrate immediate restoration.
-- **2:30 – 3:30 | Dynamic Parameter Validation**:
-  Execute `ros2 param set /temperature_monitor high 70.0` live in terminal to demonstrate parameter boundary rejection ($high \le low$). Demonstrate setting $\alpha=0.2$ to show smooth low-pass filtering.
-- **3:30 – 4:30 | Evidence & RViz Digital Twin**:
-  Present the generated 4-panel matplotlib verification graph showing the exact temperature curves, alarm zones, and reset markers. Show the 3D thermal color marker in RViz2.
+**Team:** Aryanandha (`24BSM013`), Spoorthy (`24BSM002`), Devanshu Verma (`24BSM019`)

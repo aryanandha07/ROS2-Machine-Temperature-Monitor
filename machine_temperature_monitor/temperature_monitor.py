@@ -16,6 +16,11 @@ from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 
+from machine_temperature_monitor.qos_profiles import (
+    reliable_state_qos,
+    sensor_data_qos,
+)
+
 
 class TemperatureMonitor(Node):
     """Monitors machine temperature with hysteresis and sensor-failure detection."""
@@ -53,31 +58,39 @@ class TemperatureMonitor(Node):
         self.alarm_active = False
         self.status = 'STALE'  # Initially STALE until first sensor reading arrives
 
-        # Subscription: Raw Temperature from Sensor
+        # Subscription: Raw Temperature from Sensor (compatible with BEST_EFFORT & RELIABLE)
         self.subscription = self.create_subscription(
             Temperature,
             '/machine/temperature',
             self.temperature_callback,
-            10
+            sensor_data_qos(depth=5, deadline_ms=250),
         )
 
-        # Required Topic Publishers
+        # Required Topic Publishers (RELIABLE + TRANSIENT_LOCAL for state durability)
         self.alarm_publisher = self.create_publisher(
-            Bool, '/machine/alarm', 10
+            Bool,
+            '/machine/alarm',
+            reliable_state_qos(depth=10, transient_local=True),
         )
 
         self.status_publisher = self.create_publisher(
-            String, '/machine/status', 10
+            String,
+            '/machine/status',
+            reliable_state_qos(depth=10, transient_local=True),
         )
 
-        # Extraordinary Feature: Filtered Temperature Topic for Telemetry / RViz
+        # Filtered Temperature Topic for Telemetry / ML / Dashboard / RViz
         self.filtered_temp_publisher = self.create_publisher(
-            Temperature, '/machine/filtered_temperature', 10
+            Temperature,
+            '/machine/filtered_temperature',
+            sensor_data_qos(depth=5, deadline_ms=250),
         )
 
-        # Extraordinary Feature: Industrial Standard Diagnostics (/diagnostics)
+        # Industrial Standard Diagnostics (/diagnostics)
         self.diag_publisher = self.create_publisher(
-            DiagnosticArray, '/diagnostics', 10
+            DiagnosticArray,
+            '/diagnostics',
+            reliable_state_qos(depth=10, transient_local=False),
         )
 
         # Required Service: Safe Reset
